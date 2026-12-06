@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import re
 
-from pkgwatch.models import DiffContext, Finding, RuleFamily, Severity
+from pkgwatch.diff.files import split_lines
+from pkgwatch.models import DiffContext, DiffLineOp, Finding, RuleFamily, Severity
 from pkgwatch.rules import registry
-from pkgwatch.rules.scan import ROOT_MANIFEST, declared_scripts, finding, root_manifest_additions
+from pkgwatch.rules.scan import ROOT_MANIFEST, declared_scripts, finding
 
 NPM_INSTALL_SCRIPT_ADDED = "NPM_INSTALL_SCRIPT_ADDED"
 NPM_SCRIPT_INJECTION_FROM_METADATA = "NPM_SCRIPT_INJECTION_FROM_METADATA"
@@ -77,12 +78,12 @@ def _scripts_value_start(content: str) -> int | None:
     return None
 
 
-def _scripts_span(content: str) -> tuple[int, int] | None:
-    """1-based inclusive line range of the top-level ``scripts`` object, or None.
+def _scripts_value_span(content: str) -> tuple[int, int] | None:
+    """Character range ``[start, end)`` of the top-level ``scripts`` value, or None.
 
-    Minified JSON keeps the whole object on one line, so the span is that single line; a
-    pretty-printed table spans its opening-brace line through its closing-brace line. Lines
-    are counted on ``\\n`` only, matching the differ's line numbers.
+    A character range, not a line range: minified JSON can put ``dependencies`` and
+    ``scripts`` on the same physical line, so only the bytes inside the object may be
+    searched for hook keys. Braces inside strings do not affect depth.
     """
     start = _scripts_value_start(content)
     if start is None:
@@ -90,15 +91,11 @@ def _scripts_span(content: str) -> tuple[int, int] | None:
     depth = 0
     in_string = False
     escaped = False
-    line = content.count("\n", 0, start) + 1
-    start_line = line
     i = start
     n = len(content)
     while i < n:
         ch = content[i]
-        if ch == "\n":
-            line += 1
-        elif in_string:
+        if in_string:
             if escaped:
                 escaped = False
             elif ch == "\\":
@@ -112,7 +109,7 @@ def _scripts_span(content: str) -> tuple[int, int] | None:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return (start_line, line)
+                return (start, i + 1)
         i += 1
     return None
 
@@ -153,15 +150,31 @@ def npm_install_script_added(ctx: DiffContext) -> list[Finding]:
     view = ctx.files_new.get(ROOT_MANIFEST)
     if view is None or not view.is_text:
         return []
-    span = _scripts_span(view.content)
+    span = _scripts_value_span(view.content)
     if span is None:
         return []
-    low, high = span
+    span_start, span_end = span
+    added_numbers = {
+        line.line_new
+        for line in view.diff_lines
+        if line.op is DiffLineOp.ADD and line.line_new is not None
+    }
+    if not added_numbers:
+        return []
     findings: list[Finding] = []
-    for line, text in root_manifest_additions(ctx):
-        if not low <= line <= high:
+    offset = 0
+    for number, text in enumerate(split_lines(view.content), start=1):
+        line_start = offset
+        line_end = offset + len(text)
+        offset = line_end + 1
+        if number not in added_numbers:
             continue
-        for match in _SCRIPT_KEY_RE.finditer(text):
+        overlap_start = max(line_start, span_start)
+        overlap_end = min(line_end, span_end)
+        if overlap_start >= overlap_end:
+            continue
+        inside = text[overlap_start - line_start : overlap_end - line_start]
+        for match in _SCRIPT_KEY_RE.finditer(inside):
             findings.append(
                 finding(
                     ctx,
@@ -170,8 +183,8 @@ def npm_install_script_added(ctx: DiffContext) -> list[Finding]:
                     severity=Severity.HIGH,
                     path=ROOT_MANIFEST,
                     evidence=text.strip(),
-                    line_start=line,
-                    line_end=line,
+                    line_start=number,
+                    line_end=number,
                     details={"script": match.group(1)},
                 )
             )

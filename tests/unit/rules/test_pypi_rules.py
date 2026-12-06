@@ -445,3 +445,45 @@ def test_cmdclass_hook_version_bump_is_not_new(tmp_path: Path) -> None:
     new = b'setup(name="demo2", cmdclass={"install": Custom})\n'
     ctx = ctx_from_files(tmp_path, {"setup.py": old}, {"setup.py": new}, ecosystem=Ecosystem.PYPI)
     assert pypi_install_hook_added(ctx) == []
+
+
+def test_a_commented_old_setup_does_not_suppress_a_real_new_setup(tmp_path: Path) -> None:
+    # The old tree only mentions setup( in a comment; the new tree actually calls it.
+    old = b'# setup(name="old")\n'
+    new = b'setup(name="demo")\n'
+    ctx = ctx_from_files(tmp_path, {"setup.py": old}, {"setup.py": new}, ecosystem=Ecosystem.PYPI)
+    findings = pypi_install_hook_added(ctx)
+    assert len(findings) == 1
+    assert findings[0].details["pattern"] == "setup_call"
+    assert findings[0].evidence == 'setup(name="demo")'
+
+
+def test_a_commented_new_setup_is_not_a_hook(tmp_path: Path) -> None:
+    ctx = ctx_from_files(
+        tmp_path, {}, {"setup.py": b'# setup(name="demo")\n'}, ecosystem=Ecosystem.PYPI
+    )
+    assert pypi_install_hook_added(ctx) == []
+
+
+def test_setup_definitions_and_member_calls_are_not_hooks(tmp_path: Path) -> None:
+    new = (
+        b"def setup(name):\n"
+        b"    return name\n"
+        b"mock.setup(name='demo')\n"
+        b"async def setup(value):\n"
+        b"    pass\n"
+    )
+    ctx = ctx_from_files(tmp_path, {}, {"setup.py": new}, ecosystem=Ecosystem.PYPI)
+    assert pypi_install_hook_added(ctx) == []
+
+
+def test_qualified_distutils_setup_is_a_hook(tmp_path: Path) -> None:
+    ctx = ctx_from_files(
+        tmp_path,
+        {},
+        {"setup.py": b'distutils.core.setup(name="demo")\n'},
+        ecosystem=Ecosystem.PYPI,
+    )
+    findings = pypi_install_hook_added(ctx)
+    assert len(findings) == 1
+    assert findings[0].details["pattern"] == "distutils_setup"

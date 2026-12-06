@@ -21,7 +21,7 @@ ENV_ENUMERATION_ADDED = "ENV_ENUMERATION_ADDED"
 # Every module name below has to be closed by the very next quote, which is what keeps
 # ``require("child_processivity")`` quiet and makes a hit report the module that is actually
 # named. The optional ``node:`` group covers the modern spelling of the same require.
-_REQUIRE_PREFIX = r"""require\s*\(\s*["\x27](?:node:)?"""
+_REQUIRE_PREFIX = r"""(?<![A-Za-z0-9_$.])require\s*\(\s*["\x27](?:node:)?"""
 _REQUIRE_SUFFIX = r"""["\x27]\s*\)"""
 
 # ESM spellings of the same import: ``import x from "m"``, ``import {x} from "m"``,
@@ -94,12 +94,12 @@ _FS_WRITE_PATTERNS: tuple[scan.Pattern, ...] = (
 _ENV_PATTERNS: tuple[scan.Pattern, ...] = (
     scan.pattern(
         "enumerate_process_env",
-        r"""Object\s*\.\s*keys\s*\(\s*process\s*\.\s*env\s*\)""",
+        r"""(?<![A-Za-z0-9_$.])Object\s*\.\s*keys\s*\(\s*(?<![A-Za-z0-9_$.])process\s*\.\s*env\s*\)""",
         capability="env_enum",
     ),
     scan.pattern(
         "serialize_process_env",
-        r"""JSON\s*\.\s*stringify\s*\(\s*process\s*\.\s*env\s*\)""",
+        r"""(?<![A-Za-z0-9_$.])JSON\s*\.\s*stringify\s*\(\s*(?<![A-Za-z0-9_$.])process\s*\.\s*env\s*\)""",
         capability="env_enum",
     ),
 )

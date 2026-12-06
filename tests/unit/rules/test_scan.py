@@ -167,3 +167,105 @@ def test_a_comment_in_the_old_tree_does_not_hide_a_new_capability(tmp_path: Path
 
     findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
     assert [finding.path for finding in findings] == ["package/new.js"]
+
+
+def test_an_added_line_beyond_the_diff_cap_is_still_scanned(tmp_path: Path) -> None:
+    # DiffLine.text is clipped at DIFF_LINE_MAX_CHARS for report size. Rules must read
+    # the full line from FileView.content, or a require hidden after the cap is missed.
+    pad = "x" * (DIFF_LINE_MAX_CHARS + 100)
+    line = f'var pad = "{pad}"; const cp = require("child_process");\n'.encode()
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {"package/new.js": line},
+    )
+
+    findings = js_child_process_added(ctx)
+    assert [(finding.path, finding.line_start) for finding in findings] == [("package/new.js", 1)]
+
+
+def test_code_after_a_same_line_block_comment_is_scanned(tmp_path: Path) -> None:
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {"package/inline.js": b'/* license */ const cp = require("child_process");\n'},
+    )
+
+    findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
+    assert [finding.path for finding in findings] == ["package/inline.js"]
+
+
+def test_block_comment_lines_without_a_star_are_not_code(tmp_path: Path) -> None:
+    # Only the opening and closing lines start with a slash; the middle line does not
+    # begin with "*". The scanner must carry block-comment state across all three.
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {
+            "package/note.js": b'/*\nrequire("child_process")\n*/\n',
+            "package/real.js": b'const cp = require("child_process");\n',
+        },
+    )
+
+    findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
+    assert [finding.path for finding in findings] == ["package/real.js"]
+
+
+def test_comment_markers_inside_a_template_literal_do_not_start_a_block_comment(
+    tmp_path: Path,
+) -> None:
+    source = (
+        b"const s = `\n"
+        b"/*\n"
+        b"`;\n"
+        b'require("child_process").execSync("id");\n'
+        b"/*\n"
+        b"*/\n"
+    )
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {"package/new.js": source},
+    )
+
+    findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
+    assert [(finding.path, finding.line_start) for finding in findings] == [
+        ("package/new.js", 4)
+    ]
+
+
+def test_require_text_inside_a_template_literal_is_not_capability(tmp_path: Path) -> None:
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {"package/new.js": b'const s = `require("child_process")`;\n'},
+    )
+
+    assert _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS) == []
+
+
+def test_require_in_template_literal_interpolation_is_capability(tmp_path: Path) -> None:
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": b"var x = 1;\n"},
+        {"package/new.js": b'const s = `${require("child_process")}`;\n'},
+    )
+
+    findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
+    assert [(finding.path, finding.line_start) for finding in findings] == [
+        ("package/new.js", 1)
+    ]
+
+
+def test_a_block_comment_in_the_old_tree_does_not_suppress_a_new_capability(
+    tmp_path: Path,
+) -> None:
+    old = b'/*\nrequire("child_process")\n*/\n'
+    ctx = ctx_from_files(
+        tmp_path,
+        {"package/old.js": old},
+        {"package/old.js": old, "package/new.js": b'const cp = require("child_process");\n'},
+    )
+
+    findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
+    assert [finding.path for finding in findings] == ["package/new.js"]

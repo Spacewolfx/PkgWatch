@@ -1535,11 +1535,31 @@ def _ast_warnings(errors: Sequence[ParseError]) -> list[str]:
     return out
 
 
+def _added_change(item: FileChange) -> bool:
+    return item.change_type is ChangeType.ADDED or (
+        item.change_type is ChangeType.NESTED_ARCHIVE and item.path_old is None
+    )
+
+
+def _removed_change(item: FileChange) -> bool:
+    return item.change_type is ChangeType.REMOVED or (
+        item.change_type is ChangeType.NESTED_ARCHIVE and item.path_new is None
+    )
+
+
+def _modified_change(item: FileChange) -> bool:
+    return item.change_type is ChangeType.MODIFIED or (
+        item.change_type is ChangeType.NESTED_ARCHIVE
+        and item.path_old is not None
+        and item.path_new is not None
+    )
+
+
 def _counts(changes: Sequence[FileChange]) -> FileCounts:
     return FileCounts(
-        added=sum(1 for item in changes if item.change_type is ChangeType.ADDED),
-        removed=sum(1 for item in changes if item.change_type is ChangeType.REMOVED),
-        modified=sum(1 for item in changes if item.change_type is ChangeType.MODIFIED),
+        added=sum(1 for item in changes if _added_change(item)),
+        removed=sum(1 for item in changes if _removed_change(item)),
+        modified=sum(1 for item in changes if _modified_change(item)),
     )
 
 
@@ -1551,7 +1571,11 @@ def _changed_files(changes: Sequence[FileChange]) -> list[ChangedFileOut]:
     }
     out: list[ChangedFileOut] = []
     for item in sorted(changes, key=lambda change: change.path_new or change.path_old or ""):
-        status = statuses.get(item.change_type)
+        status: str | None
+        if item.change_type is ChangeType.NESTED_ARCHIVE:
+            status = "A" if item.path_old is None else "D" if item.path_new is None else "M"
+        else:
+            status = statuses.get(item.change_type)
         if status is None:
             continue
         out.append(
@@ -1737,9 +1761,9 @@ def _format_text(report: CompareReport) -> str:
     elif report["ecosystem"] == "npm":
         lines.append("package.json changes:")
         for name, section in report["package_json_changes"]["sections"].items():
-            added = ",".join(section["added"]) or "-"
-            removed = ",".join(section["removed"]) or "-"
-            changed = ",".join(section["changed"]) or "-"
+            added = ",".join(_one_line(key) for key in section["added"]) or "-"
+            removed = ",".join(_one_line(key) for key in section["removed"]) or "-"
+            changed = ",".join(_one_line(key) for key in section["changed"]) or "-"
             lines.append(f"  {name}: added={added} removed={removed} changed={changed}")
         repository = report["package_json_changes"]["repository"]
         old_repo = repository["old"] if repository["old"] is not None else NOT_AVAILABLE

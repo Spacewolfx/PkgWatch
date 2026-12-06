@@ -227,3 +227,28 @@ def test_runner_collects_family_one_from_the_real_fixture(tmp_path: Path) -> Non
     ids = [finding.rule_id for finding in run_rules(ctx)]
     assert NPM_INSTALL_SCRIPT_ADDED in ids
     assert RULE_ENGINE_RULE_ID not in ids
+
+
+def test_a_minified_dependency_named_install_is_not_a_script_key(tmp_path: Path) -> None:
+    # dependencies can appear on the same physical line as scripts; only bytes inside
+    # the top-level scripts object are searched, so the dependency does not fire.
+    new = (
+        b'{"name":"demo-pkg","dependencies":{"install":"^1.0.0"},'
+        b'"scripts":{"preinstall":"echo one"}}\n'
+    )
+    ctx = ctx_from_files(
+        tmp_path, {"package/package.json": EMPTY_SCRIPTS}, {"package/package.json": new}
+    )
+    findings = npm_install_script_added(ctx)
+    assert [finding.details["script"] for finding in findings] == ["preinstall"]
+    assert findings[0].evidence == new.decode().strip()
+
+
+def test_a_minified_manifest_without_an_install_hook_is_quiet(tmp_path: Path) -> None:
+    new = (
+        b'{"name":"demo-pkg","scripts":{"test":"echo tests"},"dependencies":{"install":"^1.0.0"}}\n'
+    )
+    ctx = ctx_from_files(
+        tmp_path, {"package/package.json": EMPTY_SCRIPTS}, {"package/package.json": new}
+    )
+    assert npm_install_script_added(ctx) == []

@@ -373,3 +373,19 @@ def test_esm_import_of_a_different_net_module_is_still_new(tmp_path: Path) -> No
     findings = net_access_added(ctx)
     assert len(findings) == 1
     assert findings[0].details["pattern"] == "https_import"
+
+
+def test_prefixed_names_are_not_the_real_capability(tmp_path: Path) -> None:
+    # A custom helper or object with a name ending in the real token is not the token:
+    # myrequire, foo.require, MyObject.keys and myJSON.stringify are other names.
+    added = (
+        b'myrequire("child_process");\n'
+        b'foo.require("child_process");\n'
+        b"const names = MyObject.keys(process.env);\n"
+        b"const dump = myJSON.stringify(process.env);\n"
+        b"const env = myprocess.env;\n"
+    )
+    ctx = ctx_from_files(tmp_path, BASE, {**BASE, "package/prefixes.js": added})
+
+    assert js_child_process_added(ctx) == []
+    assert env_enumeration_added(ctx) == []

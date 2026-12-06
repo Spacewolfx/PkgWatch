@@ -40,7 +40,8 @@ PARTIAL_SCAN = "partial"
 # commented-out call, a docstring), so only the code part of a line is scanned. A line that
 # continues a block comment ("* text") counts as a comment for the same reason.
 _JS_COMMENT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
-_BLOCK_CONTINUATION = re.compile(r"^\s*\*(?:\s|/|$)")
+# Build manifests are not Python modules, but their comment marker is the same.
+_HASH_COMMENT_SUFFIXES = frozenset({".py", ".toml", ".cfg", ".ini"})
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,28 @@ class Pattern:
 
 def pattern(name: str, expression: str, *, capability: str | None = None) -> Pattern:
     return Pattern(name=name, regex=re.compile(expression), capability=capability)
+
+
+@dataclass
+class _JSScanState:
+    """Cross-line lexical state for JavaScript-family source."""
+
+    in_block_comment: bool = False
+    mode_stack: list[str] | None = None
+    quote: str | None = None
+    escaped: bool = False
+    template_expr_braces: list[int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode_stack is None:
+            self.mode_stack = ["code"]
+        if self.template_expr_braces is None:
+            self.template_expr_braces = []
+
+    @property
+    def mode(self) -> str:
+        assert self.mode_stack is not None
+        return self.mode_stack[-1]
 
 
 def finding(
@@ -91,12 +114,21 @@ def finding(
 
 
 def added_lines(view: FileView) -> list[tuple[int, str]]:
-    """``(1-based line in the new file, text)`` for every added line of a view."""
-    return [
-        (line.line_new, line.text)
-        for line in view.diff_lines
-        if line.op is DiffLineOp.ADD and line.line_new is not None
-    ]
+    """``(1-based line in the new file, full text)`` for every added line of a view.
+
+    ``DiffLine.text`` is deliberately clipped for report size. Rules need the whole
+    added line, or a capability after ``DIFF_LINE_MAX_CHARS`` silently disappears.
+    ``FileView.content`` is already bounded by ``text_scan_bytes``.
+    """
+    content_lines = split_lines(view.content)
+    out: list[tuple[int, str]] = []
+    for line in view.diff_lines:
+        if line.op is not DiffLineOp.ADD or line.line_new is None:
+            continue
+        index = line.line_new - 1
+        text = content_lines[index] if 0 <= index < len(content_lines) else line.text
+        out.append((line.line_new, text))
+    return out
 
 
 def text_views(views: Iterable[FileView], suffixes: Sequence[str] = JS_SUFFIXES) -> list[FileView]:
@@ -125,25 +157,16 @@ def old_tree_state(ctx: DiffContext) -> str:
 
 
 def code_part(text: str, path: str) -> str:
-    """One line of code with a trailing comment removed, so comments cannot match.
+    """One line of code with its comment removed, assuming no open block comment.
 
-    Quote-aware: a "//" or "#" inside a string literal does not cut the line, so
-    ``const u = "http://x"; require("child_process")`` is still seen whole. Text inside
-    string literals is deliberately still scanned: a capability hidden in a string is a
-    documented blind spot of a line regex, not something this helper can decide.
+    Kept for callers that only have one line. Files must use :func:`code_line` so an
+    open ``/*`` from an earlier line is carried into the next one.
     """
-    suffix = PurePosixPath(path).suffix.lower()
-    if suffix == ".py":
-        markers: tuple[str, ...] = ("#",)
-        quotes: tuple[str, ...] = ("'", '"')
-    elif suffix in _JS_COMMENT_SUFFIXES:
-        if _BLOCK_CONTINUATION.match(text):
-            return ""
-        markers = ("//", "/*")
-        quotes = ("'", '"', "`")
-    else:
-        return text
+    return code_line(text, path, False)[0]
 
+
+def _strip_hash_comment(text: str) -> str:
+    """Quote-aware ``#`` comment removal for Python, TOML and cfg files."""
     kept: list[str] = []
     quote: str | None = None
     escaped = False
@@ -160,22 +183,138 @@ def code_part(text: str, path: str) -> str:
                 quote = None
             index += 1
             continue
-        if char in quotes:
+        if char in ("'", '"'):
             quote = char
             kept.append(char)
             index += 1
             continue
-        if any(text.startswith(marker, index) for marker in markers):
+        if char == "#":
             break
         kept.append(char)
         index += 1
     return "".join(kept).rstrip()
 
 
+def code_line(text: str, path: str, in_block_comment: bool = False) -> tuple[str, bool]:
+    """Strip comments from one line, carrying JavaScript block-comment state.
+
+    Quote-aware: a ``//`` or ``#`` inside a string literal does not cut the line. A
+    ``/*`` opened earlier is skipped until its ``*/``; code after a same-line close is
+    still scanned. Text inside string literals is deliberately still scanned: a
+    capability hidden in a string is a documented blind spot of a line regex.
+
+    Returns ``(code, in_block_comment_at_end)``. The second value is only meaningful
+    for JavaScript-family files.
+    """
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in _HASH_COMMENT_SUFFIXES:
+        return _strip_hash_comment(text), False
+    if suffix not in _JS_COMMENT_SUFFIXES:
+        return text, False
+
+    state = _JSScanState(in_block_comment=in_block_comment)
+    return _code_line_state(text, suffix, state)
+
+
+def _code_line_state(
+    text: str,
+    suffix: str,
+    state: _JSScanState,
+) -> tuple[str, bool]:
+    """Strip JavaScript comments and template text while preserving cross-line state."""
+    if suffix in _HASH_COMMENT_SUFFIXES:
+        return _strip_hash_comment(text), state.in_block_comment
+    if suffix not in _JS_COMMENT_SUFFIXES:
+        return text, state.in_block_comment
+
+    kept: list[str] = []
+    index = 0
+    while index < len(text):
+        if state.in_block_comment:
+            end = text.find("*/", index)
+            if end == -1:
+                return "".join(kept).rstrip(), True
+            index = end + 2
+            state.in_block_comment = False
+            continue
+
+        if state.mode == "template":
+            char = text[index]
+            if state.escaped:
+                state.escaped = False
+            elif char == "\\":
+                state.escaped = True
+            elif text.startswith("${", index):
+                assert state.mode_stack is not None
+                assert state.template_expr_braces is not None
+                state.mode_stack.append("template_expr")
+                state.template_expr_braces.append(1)
+                index += 2
+                continue
+            elif char == "`":
+                assert state.mode_stack is not None
+                state.mode_stack.pop()
+            index += 1
+            continue
+
+        if state.quote is not None:
+            char = text[index]
+            kept.append(char)
+            if state.escaped:
+                state.escaped = False
+            elif char == "\\":
+                state.escaped = True
+            elif char == state.quote:
+                state.quote = None
+            index += 1
+            continue
+
+        char = text[index]
+        if char in ("'", '"', "`"):
+            if char == "`":
+                assert state.mode_stack is not None
+                state.mode_stack.append("template")
+            else:
+                state.quote = char
+                kept.append(char)
+            index += 1
+            continue
+        if text.startswith("//", index):
+            break
+        if text.startswith("/*", index):
+            state.in_block_comment = True
+            index += 2
+            continue
+        if state.mode == "template_expr":
+            assert state.template_expr_braces is not None
+            if char == "{":
+                state.template_expr_braces[-1] += 1
+            elif char == "}":
+                state.template_expr_braces[-1] -= 1
+                if state.template_expr_braces[-1] == 0:
+                    state.template_expr_braces.pop()
+                    assert state.mode_stack is not None
+                    state.mode_stack.pop()
+        kept.append(char)
+        index += 1
+    return "".join(kept).rstrip(), state.in_block_comment
+
+
 def _clipped_lines(view: FileView) -> Iterator[str]:
     """Old-tree lines bounded to the per-line cap, so one huge line cannot hang a regex."""
     for line in split_lines(view.content):
         yield line[:DIFF_LINE_MAX_CHARS]
+
+
+def _view_has_capability(view: FileView, item: Pattern) -> bool:
+    """Scan one view's clipped lines, carrying block-comment state across lines."""
+    state = _JSScanState()
+    suffix = PurePosixPath(view.path).suffix.lower()
+    for line in _clipped_lines(view):
+        code, _ = _code_line_state(line, suffix, state)
+        if item.regex.search(code):
+            return True
+    return False
 
 
 def old_tree_has_capability(
@@ -187,9 +326,8 @@ def old_tree_has_capability(
     reports that as a partial scan so a clipped miss is never claimed as a full proof.
     """
     return any(
-        item.regex.search(code_part(line, view.path))
+        _view_has_capability(view, item)
         for view in text_views(ctx.files_old.values(), suffixes=suffixes)
-        for line in _clipped_lines(view)
     )
 
 
@@ -209,8 +347,19 @@ def capability_findings(
     """
     hits: list[tuple[int, str, str, Pattern]] = []
     for view in text_views(ctx.files_new.values(), suffixes=suffixes):
-        for number, text in added_lines(view):
-            code = code_part(text, view.path)
+        added_numbers = {
+            line.line_new
+            for line in view.diff_lines
+            if line.op is DiffLineOp.ADD and line.line_new is not None
+        }
+        if not added_numbers:
+            continue
+        state = _JSScanState()
+        suffix = PurePosixPath(view.path).suffix.lower()
+        for number, text in enumerate(split_lines(view.content), start=1):
+            code, _ = _code_line_state(text, suffix, state)
+            if number not in added_numbers:
+                continue
             for item in patterns:
                 if item.regex.search(code):
                     hits.append((number, text, view.path, item))
@@ -272,12 +421,30 @@ def build_file_additions(ctx: DiffContext) -> list[tuple[str, int, str]]:
     ]
 
 
+def build_file_code_additions(ctx: DiffContext) -> list[tuple[str, int, str, str]]:
+    """Like :func:`build_file_additions`, plus the comment-stripped code."""
+    out: list[tuple[str, int, str, str]] = []
+    for view in build_file_views(ctx.files_new.values()):
+        added_numbers = {
+            line.line_new
+            for line in view.diff_lines
+            if line.op is DiffLineOp.ADD and line.line_new is not None
+        }
+        if not added_numbers:
+            continue
+        state = _JSScanState()
+        suffix = PurePosixPath(view.path).suffix.lower()
+        for number, text in enumerate(split_lines(view.content), start=1):
+            code, _ = _code_line_state(text, suffix, state)
+            if number in added_numbers:
+                out.append((view.path, number, text, code))
+    return out
+
+
 def old_build_files_have(ctx: DiffContext, item: Pattern) -> bool:
     """Whether an install-hook pattern already appeared in the old tree's build files."""
     return any(
-        item.regex.search(line)
-        for view in build_file_views(ctx.files_old.values())
-        for line in _clipped_lines(view)
+        _view_has_capability(view, item) for view in build_file_views(ctx.files_old.values())
     )
 
 

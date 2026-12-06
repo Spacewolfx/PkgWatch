@@ -589,10 +589,30 @@ def _failed_new(
 
 
 def _counts(changes: Sequence[FileChange]) -> tuple[int, int, int]:
+    """Added/removed/modified counts, including a nested archive's one-sided or two-sided row."""
     return (
-        sum(1 for item in changes if item.change_type is ChangeType.ADDED),
-        sum(1 for item in changes if item.change_type is ChangeType.REMOVED),
-        sum(1 for item in changes if item.change_type is ChangeType.MODIFIED),
+        sum(
+            1
+            for item in changes
+            if item.change_type is ChangeType.ADDED
+            or (item.change_type is ChangeType.NESTED_ARCHIVE and item.path_old is None)
+        ),
+        sum(
+            1
+            for item in changes
+            if item.change_type is ChangeType.REMOVED
+            or (item.change_type is ChangeType.NESTED_ARCHIVE and item.path_new is None)
+        ),
+        sum(
+            1
+            for item in changes
+            if item.change_type is ChangeType.MODIFIED
+            or (
+                item.change_type is ChangeType.NESTED_ARCHIVE
+                and item.path_old is not None
+                and item.path_new is not None
+            )
+        ),
     )
 
 

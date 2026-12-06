@@ -15,14 +15,21 @@ PYPI_INSTALL_HOOK_ADDED = "PYPI_INSTALL_HOOK_ADDED"
 
 # Most specific first: a ``cmdclass`` install/develop/egg_info hook is matched before the
 # ``setup(`` call so a new command class is reported even when the call itself is old.
-# ``setuptools.setup(`` is the qualified spelling of the same call, so a line reading as
-# both reports the qualified name.
+# ``setuptools.setup(`` and ``distutils.core.setup(`` are the qualified spellings of the
+# same call, so a line reading as both reports the qualified name. The bare call requires
+# a non-member left boundary and is not a ``def``/``class`` definition; otherwise
+# ``myrequire``-style names, ``obj.setup`` and defining a helper named ``setup`` all fire.
 _HOOK_PATTERNS: tuple[scan.Pattern, ...] = (
     scan.pattern(
-        "cmdclass_hook", r"""cmdclass\s*=\s*\{[^}]*["\x27](?:install|develop|egg_info)["\x27]\s*:"""
+        "cmdclass_hook",
+        r"""(?<![A-Za-z0-9_$])cmdclass\s*=\s*\{[^}]*["\x27](?:install|develop|egg_info)["\x27]\s*:""",
     ),
-    scan.pattern("setuptools_setup", r"""setuptools\.setup\s*\("""),
-    scan.pattern("setup_call", r"""setup\s*\("""),
+    scan.pattern("setuptools_setup", r"""(?<![A-Za-z0-9_$.])setuptools\.setup\s*\("""),
+    scan.pattern("distutils_setup", r"""(?<![A-Za-z0-9_$.])distutils\.core\.setup\s*\("""),
+    scan.pattern(
+        "setup_call",
+        r"""(?<![A-Za-z0-9_$.])(?<!def )(?<!class )setup\s*\(""",
+    ),
     scan.pattern("project_scripts", r"""^\s*\[project\.scripts\]"""),
     scan.pattern("project_entry_points", r"""^\s*\[project\.entry-points"""),
 )
@@ -64,9 +71,9 @@ def pypi_install_hook_added(ctx: DiffContext) -> list[Finding]:
     an option's value does — tree-sitter AST diffing is M4).
     """
     hits: list[tuple[str, int, str, scan.Pattern]] = []
-    for path, number, text in scan.build_file_additions(ctx):
+    for path, number, text, code in scan.build_file_code_additions(ctx):
         for item in _HOOK_PATTERNS:
-            if item.regex.search(text):
+            if item.regex.search(code):
                 hits.append((path, number, text, item))
                 break
 

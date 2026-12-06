@@ -10,7 +10,10 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pkgwatch.cli import _changed_files
+from pkgwatch.cli import _counts as _cli_counts
 from pkgwatch.diff import build_diff_context
+from pkgwatch.lock.run import _counts as _lock_counts
 from pkgwatch.models import (
     ChangeType,
     DiffContext,
@@ -216,6 +219,47 @@ def test_nested_archives_are_reported_not_read(tmp_path: Path) -> None:
     )
     assert types(ctx)["package/inner.tgz"] is ChangeType.NESTED_ARCHIVE
     assert "package/inner.tgz" not in ctx.files_new
+    assert _cli_counts(ctx.changes) == {"added": 0, "removed": 0, "modified": 1}
+    assert _lock_counts(ctx.changes) == (0, 0, 1)
+    assert [(item["status"], item["path"]) for item in _changed_files(ctx.changes)] == [
+        ("M", "package/inner.tgz")
+    ]
+
+
+def test_a_new_nested_archive_is_an_added_file_not_an_archive_change(tmp_path: Path) -> None:
+    ctx = build(tmp_path, [], [Entry("package/payload.tgz", b"payload")])
+    change = ctx.changes[0]
+    assert change.change_type is ChangeType.ADDED
+    assert change.is_text is False
+    assert change.role is FileRole.OTHER
+    assert _cli_counts(ctx.changes) == {"added": 1, "removed": 0, "modified": 0}
+    assert _lock_counts(ctx.changes) == (1, 0, 0)
+    assert [(item["status"], item["path"]) for item in _changed_files(ctx.changes)] == [
+        ("A", "package/payload.tgz")
+    ]
+
+
+def test_a_removed_nested_archive_is_a_removed_file(tmp_path: Path) -> None:
+    ctx = build(tmp_path, [Entry("package/payload.tgz", b"payload")], [])
+    assert types(ctx)["package/payload.tgz"] is ChangeType.REMOVED
+    assert _cli_counts(ctx.changes) == {"added": 0, "removed": 1, "modified": 0}
+    assert _lock_counts(ctx.changes) == (0, 1, 0)
+    assert [(item["status"], item["path"]) for item in _changed_files(ctx.changes)] == [
+        ("D", "package/payload.tgz")
+    ]
+
+
+def test_an_identical_nested_archive_is_unchanged_and_not_read(tmp_path: Path) -> None:
+    ctx = build(
+        tmp_path,
+        [Entry("package/inner.tgz", b"same-bytes")],
+        [Entry("package/inner.tgz", b"same-bytes")],
+    )
+    assert types(ctx)["package/inner.tgz"] is ChangeType.UNCHANGED
+    assert "package/inner.tgz" not in ctx.files_new
+    assert _cli_counts(ctx.changes) == {"added": 0, "removed": 0, "modified": 0}
+    assert _lock_counts(ctx.changes) == (0, 0, 0)
+    assert _changed_files(ctx.changes) == []
 
 
 def test_symlink_entries_are_reported_without_content(tmp_path: Path) -> None:

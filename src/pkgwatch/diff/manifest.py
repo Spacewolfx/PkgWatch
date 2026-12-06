@@ -123,7 +123,9 @@ def _token(value: Any) -> str:
 def _section(raw: Any) -> dict[str, str]:
     if not isinstance(raw, dict):
         return {}
-    return {str(key): _token(item) for key, item in raw.items()}
+    # Both halves are hostile text: a key with a newline or a control character must not
+    # forge an extra output line or break the single-line report.
+    return {_token(key): _token(item) for key, item in raw.items()}
 
 
 def _text(ctx: DiffContext, side: str) -> tuple[str | None, bool]:

@@ -140,7 +140,14 @@ def build_diff_context(
 
         if _is_archive(path, entry_old, entry_new):
             changes.append(
-                _change(path, entry_old, entry_new, ChangeType.NESTED_ARCHIVE, (), binary=False)
+                _change(
+                    path,
+                    entry_old,
+                    entry_new,
+                    _archive_change(entry_old, entry_new),
+                    (),
+                    binary=True,
+                )
             )
             continue
 
@@ -346,6 +353,23 @@ def _is_archive(
     ):
         return True
     return PurePosixPath(path).suffix.lower() in ARCHIVE_SUFFIXES
+
+
+def _archive_change(entry_old: ManifestEntry | None, entry_new: ManifestEntry | None) -> ChangeType:
+    """A appeared/disappeared archive is an add/remove, not a modified archive.
+
+    Content equality is decided from the manifest (SHA-256) before deciding the archive
+    changed, so unpacking one archive per version does not invent a file change merely
+    because both sides are archives. A differing archive stays ``NESTED_ARCHIVE``: it is
+    reported but never read.
+    """
+    if entry_old is None:
+        return ChangeType.ADDED
+    if entry_new is None:
+        return ChangeType.REMOVED
+    if _same_content(entry_old, entry_new) and entry_old.mode == entry_new.mode:
+        return ChangeType.UNCHANGED
+    return ChangeType.NESTED_ARCHIVE
 
 
 def _is_link(entry: ManifestEntry | None) -> bool:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -67,20 +67,13 @@ class _JSScanState:
     """Cross-line lexical state for JavaScript-family source."""
 
     in_block_comment: bool = False
-    mode_stack: list[str] | None = None
+    mode_stack: list[str] = field(default_factory=lambda: ["code"])
     quote: str | None = None
     escaped: bool = False
-    template_expr_braces: list[int] | None = None
-
-    def __post_init__(self) -> None:
-        if self.mode_stack is None:
-            self.mode_stack = ["code"]
-        if self.template_expr_braces is None:
-            self.template_expr_braces = []
+    template_expr_braces: list[int] = field(default_factory=list)
 
     @property
     def mode(self) -> str:
-        assert self.mode_stack is not None
         return self.mode_stack[-1]
 
 
@@ -245,14 +238,11 @@ def _code_line_state(
             elif char == "\\":
                 state.escaped = True
             elif text.startswith("${", index):
-                assert state.mode_stack is not None
-                assert state.template_expr_braces is not None
                 state.mode_stack.append("template_expr")
                 state.template_expr_braces.append(1)
                 index += 2
                 continue
             elif char == "`":
-                assert state.mode_stack is not None
                 state.mode_stack.pop()
             index += 1
             continue
@@ -272,7 +262,6 @@ def _code_line_state(
         char = text[index]
         if char in ("'", '"', "`"):
             if char == "`":
-                assert state.mode_stack is not None
                 state.mode_stack.append("template")
             else:
                 state.quote = char
@@ -286,14 +275,12 @@ def _code_line_state(
             index += 2
             continue
         if state.mode == "template_expr":
-            assert state.template_expr_braces is not None
             if char == "{":
                 state.template_expr_braces[-1] += 1
             elif char == "}":
                 state.template_expr_braces[-1] -= 1
                 if state.template_expr_braces[-1] == 0:
                     state.template_expr_braces.pop()
-                    assert state.mode_stack is not None
                     state.mode_stack.pop()
         kept.append(char)
         index += 1

@@ -27,7 +27,7 @@ code pins itself to, see [SPEC.md](../SPEC.md).
 | Where can an alert come from? | `rules/` only — nothing else may raise, suppress or change an alert |
 | Riskiest surface? | `sandbox/`: every archive member is validated before any member is written |
 | Are detections measured? | No. Every report says `measured: false`; severities and weights are initial values |
-| Current gates | 1096 passed, 1 skipped; `mypy --strict src/` clean; `ruff check .` reports 7 `S101` uses in `rules/scan.py`; `ruff format --check .` wants `tests/unit/rules/test_scan.py` reformatted |
+| Current gates | 1096 passed, 1 skipped; `mypy --strict src/` clean; `ruff check .` clean; `ruff format --check .` clean (153 files formatted) |
 
 Two commitments shape the whole design:
 
@@ -367,9 +367,8 @@ must be visible in the data).
 | Structural | pytest | §5 import/SQL/exec greps |
 
 Current gate: **1096 passed, 1 skipped** (a Windows symlink-creation property case that the OS
-denies without Developer Mode), `mypy --strict src/` clean over 64 source files. `ruff check .`
-currently reports 7 `S101` uses in `src/pkgwatch/rules/scan.py`, and `ruff format --check .`
-reports `tests/unit/rules/test_scan.py` as needing reformat (152 files already formatted).
+denies without Developer Mode), `mypy --strict src/` clean over 64 source files, `ruff check .`
+clean, and `ruff format --check .` clean (153 files formatted).
 The suite is run with a deliberately long temp root so the
 Windows `MAX_PATH` cache-key regression stays covered. Detection quality is a separate, unmet
 obligation: severities and weights are initial untuned values, every report says

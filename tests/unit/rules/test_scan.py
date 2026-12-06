@@ -214,14 +214,7 @@ def test_block_comment_lines_without_a_star_are_not_code(tmp_path: Path) -> None
 def test_comment_markers_inside_a_template_literal_do_not_start_a_block_comment(
     tmp_path: Path,
 ) -> None:
-    source = (
-        b"const s = `\n"
-        b"/*\n"
-        b"`;\n"
-        b'require("child_process").execSync("id");\n'
-        b"/*\n"
-        b"*/\n"
-    )
+    source = b'const s = `\n/*\n`;\nrequire("child_process").execSync("id");\n/*\n*/\n'
     ctx = ctx_from_files(
         tmp_path,
         {"package/old.js": b"var x = 1;\n"},
@@ -229,9 +222,7 @@ def test_comment_markers_inside_a_template_literal_do_not_start_a_block_comment(
     )
 
     findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
-    assert [(finding.path, finding.line_start) for finding in findings] == [
-        ("package/new.js", 4)
-    ]
+    assert [(finding.path, finding.line_start) for finding in findings] == [("package/new.js", 4)]
 
 
 def test_require_text_inside_a_template_literal_is_not_capability(tmp_path: Path) -> None:
@@ -252,9 +243,7 @@ def test_require_in_template_literal_interpolation_is_capability(tmp_path: Path)
     )
 
     findings = _capability(ctx, scan.JS_SUFFIXES, REQUIRE_CHILD_PROCESS)
-    assert [(finding.path, finding.line_start) for finding in findings] == [
-        ("package/new.js", 1)
-    ]
+    assert [(finding.path, finding.line_start) for finding in findings] == [("package/new.js", 1)]
 
 
 def test_a_block_comment_in_the_old_tree_does_not_suppress_a_new_capability(

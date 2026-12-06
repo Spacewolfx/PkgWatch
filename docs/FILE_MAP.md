@@ -1,7 +1,7 @@
 # pkgwatch file map
 
-A map of the repository's tracked files and what each one is for: 357 files, of which
-64 Python modules (~13,370 lines) live under `src/pkgwatch/`.
+A map of the repository's tracked files and what each one is for: 359 files, of which
+64 Python modules (~13,627 lines) live under `src/pkgwatch/`.
 
 For usage start at [README.md](../README.md), for design and trust boundaries at
 [ARCHITECTURE.md](ARCHITECTURE.md), and for the normative contract at
@@ -118,14 +118,14 @@ src/pkgwatch/
 └─ ingest/                   currently only __init__.py (planned feed layer)
 ```
 
-## `tests/` — 260 tracked files (261 with untracked `unit/test_cli_signals.py`)
+## `tests/` — 262 tracked files (including `unit/test_cli_signals.py`)
 
 ```
 tests/
 ├─ conftest.py
 ├─ unit/                     one test module per unit
 │  ├─ dataset/               4 files
-│  ├─ diff/                  3 files (ast, files, pypi_metadata)
+│  ├─ diff/                  4 files (ast, files, manifest, pypi_metadata)
 │  ├─ features/              1
 │  ├─ fetch/                 4 (npm, pypi, cache, retry)
 │  ├─ labeling/              3 (human, advisory, policy)

@@ -38,7 +38,7 @@ dist/pkgwatch-<version>.tar.gz
 dist/pkgwatch-<version>-py3-none-any.whl
 ```
 
-For the current tree these are `pkgwatch-0.3.2.tar.gz` and
+After `uv build` with the current tree these are `pkgwatch-0.3.2.tar.gz` and
 `pkgwatch-0.3.2-py3-none-any.whl`. The version comes from `pyproject.toml`.
 
 `dist/` is gitignored by the root `.gitignore`; any `dist/.gitignore` is local-only, not

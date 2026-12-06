@@ -20,8 +20,9 @@ exact versions are accepted — ranges, tags and wildcards are rejected
 
 ## What is fetched
 
-One document, `GET https://pypi.org/pypi/<name>/json`, is fetched and the release
-artifact URL is read from its `releases[v]` file entries — never invented. Only
+The project document `GET https://pypi.org/pypi/<name>/json` is fetched, plus one
+per-version document per version. The release artifact URL is read from the project
+document's `releases[v]` file entries — never invented. Only
 HTTPS on `pypi.org` and `files.pythonhosted.org` is followed. Artifacts are verified
 against `digests.sha256` (falling back to `digests.blake2b_256`) before extraction;
 a mismatch stops the run with `DIGEST_MISMATCH`. An sdist (`.tar.gz`) is preferred;
@@ -42,9 +43,10 @@ Both artifacts are unpacked only through `pkgwatch.sandbox` and read as text. No
 is ever executed, imported, installed or built — including `setup.py`, which is
 analysed statically. An sdist's `{name}-{version}/` root is stripped before diffing,
 so the same file across versions compares to itself and a version bump reports
-`modified > 0` rather than all-added/all-removed. The six PyPI rules in
-[rules.md](rules.md) run; dependency evidence comes from the shipped
-`PKG-INFO`/`METADATA`, never from registry metadata.
+`modified > 0` rather than all-added/all-removed. Five of the six PyPI rules in
+[rules.md](rules.md) run by default; `PYPI_DEPENDENCY_ADDED` needs `--experimental`.
+Dependency evidence comes from the shipped `PKG-INFO`/`METADATA`, never from registry
+metadata.
 
 ## Limitations
 

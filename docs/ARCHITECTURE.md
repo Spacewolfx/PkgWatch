@@ -4,7 +4,7 @@ Version: 0.5 (as built) · Status: on-demand analysis implemented — `compare` 
 PyPI, `lock` for npm `package-lock.json` v2/v3, plus the M3 dataset export path; the batch
 pipeline is not built and the offline model layer was dropped · Date: 2026-11-15
 
-pkgwatch watches releases of *monitored* packages on npm, PyPI and crates.io, compares
+pkgwatch watches releases of *monitored* packages on npm and PyPI, compares
 each release against the one before it, extracts behavioral changes as deterministic
 findings, scores them with a rule engine, and stores every result as a structured record
 that can be exported as a labeled dataset.
@@ -27,7 +27,7 @@ code pins itself to, see [SPEC.md](../SPEC.md).
 | Where can an alert come from? | `rules/` only — nothing else may raise, suppress or change an alert |
 | Riskiest surface? | `sandbox/`: every archive member is validated before any member is written |
 | Are detections measured? | No. Every report says `measured: false`; severities and weights are initial values |
-| Current gates | 1077 passed, 1 skipped; `mypy --strict src/` and both ruff checks clean |
+| Current gates | 1096 passed, 1 skipped; `mypy --strict src/` clean; `ruff check .` reports 7 `S101` uses in `rules/scan.py`; `ruff format --check .` wants `tests/unit/rules/test_scan.py` reformatted |
 
 Two commitments shape the whole design:
 
@@ -288,10 +288,12 @@ must be visible in the data).
 
 - Every **batch** run writes a manifest into its output directory: resolved config,
   `rule_set_version`, weights version, `schema_version`, seeds, tool versions, SQLite
-  `user_version`. On the implemented path the same fields are carried *in the report*
-  instead — `rule_set_version`, `measured: false` and the disclaimer appear in text, JSON,
-  Markdown and SARIF output, and `rule_set_version` is the hash of the sorted
-  `rule_id@rule_version` set, so adding or versioning a rule is visible in every report.
+  `user_version`. On the implemented path these are carried *in the report* instead:
+  `rule_set_version` appears in JSON, Markdown and SARIF (the text formatter omits it);
+  `measured: false` appears in JSON and SARIF properties; the disclaimer is appended by
+  `_emit_output` to emitted text and carried in the other formats. `rule_set_version` is
+  the hash of the sorted `rule_id@rule_version` set, so adding or versioning a rule is
+  visible in the machine-readable reports.
 - Seeds fixed for the splitter and for any sampling. No wall-clock, no `hash()`, no dict
   ordering in any computed output — `hash()` is randomized per process, so the splitter uses
   `sha256` (SPEC §6.3). Clocks on the implemented path are the baseline writer's acknowledged
@@ -304,10 +306,10 @@ must be visible in the data).
   `line`), as are the caps: 50 changed files unless `--verbose`, 10 findings per pair unless
   `--verbose`.
 - Three structural invariants are asserted by tests rather than trusted by convention:
-  **(a)** no module under `ingest|fetch|sandbox|diff|rules|features|score|store|dataset`
+  **(a)** no module under `ingest|fetch|sandbox|diff|rules|features|score|store|dataset|labeling|lockfile|lock`
   imports anything from `model/`; **(b)** no module in the package references `subprocess`,
-  `eval(`, `exec(`, `compile(`, `__import__`, `pip`, or `importlib.import_module`;
-  **(c)** SQL text appears in `store/` only. Tests grep the source tree for these.
+  `eval(`, `exec(`, `compile(`, `__import__`, `pip`, `importlib.import_module`, `os.system(`,
+  or `pty.spawn(`; **(c)** SQL text appears in `store/` only. Tests grep the source tree for these.
 
   (b) is read as what it protects — nothing that came out of a package is ever compiled,
   evaluated, executed or installed — so the grep allows exactly one spelling of `compile(`,
@@ -353,7 +355,7 @@ must be visible in the data).
 | Layer | Tool | Covers |
 |---|---|---|
 | Sandbox property tests | hypothesis | arbitrary member names/types/sizes: no write ever lands outside the root; limit violations always rejected, never partial |
-| Sandbox rejection tests | pytest, one case per limit | each implemented rejection condition (33 codes in SPEC §6.5; 32 referenced directly by sandbox tests, `EXTRACTION_ROOT_ESCAPE` has no direct case) |
+| Sandbox rejection tests | pytest, one case per limit | each implemented rejection condition (33 codes in `models.RejectionCode`; SPEC §6.5 lists 27; 32 referenced directly by sandbox tests, `EXTRACTION_ROOT_ESCAPE` has no direct case) |
 | Version parser | hypothesis | total order, antisymmetry, transitivity, sort stability, parse/format round-trip |
 | Rule fixtures | pytest parametrized | every rule has ≥1 positive and ≥1 negative synthetic fixture |
 | Score | pytest | monotonicity: adding a finding never lowers the score; decay and caps exact |
@@ -364,9 +366,11 @@ must be visible in the data).
 | Dataset schema | pytest | export validates against `DatasetRecord`; no raw text in features; no package in two splits; `rule_derived` excluded from test metrics — built and run (M3) |
 | Structural | pytest | §5 import/SQL/exec greps |
 
-Current gate: **1077 passed, 1 skipped** (a Windows symlink-creation property case that the OS
-denies without Developer Mode), `ruff format --check` + `ruff check` clean, `mypy --strict src/`
-clean over 64 source files. The suite is run with a deliberately long temp root so the
+Current gate: **1096 passed, 1 skipped** (a Windows symlink-creation property case that the OS
+denies without Developer Mode), `mypy --strict src/` clean over 64 source files. `ruff check .`
+currently reports 7 `S101` uses in `src/pkgwatch/rules/scan.py`, and `ruff format --check .`
+reports `tests/unit/rules/test_scan.py` as needing reformat (152 files already formatted).
+The suite is run with a deliberately long temp root so the
 Windows `MAX_PATH` cache-key regression stays covered. Detection quality is a separate, unmet
 obligation: severities and weights are initial untuned values, every report says
 `measured: false`, and the README states it in the disclaimer, in Limitations and in the
@@ -374,9 +378,9 @@ per-ecosystem / per-family rule coverage table.
 
 Fixtures are hand-authored, defanged, and committed under `tests/fixtures/`. They are
 strings a rule can match and nothing more: no live URLs, no working commands, no binaries.
-`tests/fixtures/README.md` states this; npm rule fixtures and npm package trees carry a
-one-line `HARMLESS.txt`, PyPI fixtures and package trees do not. Use the README's convention,
-not the file's presence, to tell a fixture from a sample.
+`tests/fixtures/README.md` states the synthetic/defanged rule; npm rule fixtures and npm
+package trees carry a one-line `HARMLESS.txt`, PyPI fixtures and package trees do not. Use
+the README's convention, not the file's presence, to tell a fixture from a sample.
 
 ## 8. Milestones as architecture checkpoints
 

@@ -13,7 +13,8 @@ editing anything under `src/` or `tests/`.
    build step on downloaded content — not even in tests. Extraction goes through
    `src/pkgwatch/sandbox/` only.
 2. **Fixtures are synthetic and defanged.** Put them under `tests/fixtures/`, keep them as
-   strings a rule can match, and keep the `HARMLESS.txt` marker in each case directory.
+   strings a rule can match, and keep the `HARMLESS.txt` marker in each npm case directory
+   (PyPI fixtures do not carry it).
 3. **Do not invent registry endpoints.** SPEC §3 lists the verified ones. If an endpoint is
    missing, write a `TODO` and stop.
 4. **The rule engine is the only source of alerts.** Nothing outside it may raise, suppress
@@ -81,8 +82,8 @@ A rule is a pure `DiffContext -> list[Finding]` function. To add one:
    by concatenation, and prose is worded around them — the structural test greps for those
    spellings. `re.compile(...)` is allowed because the patterns are ours, not package data.
 4. Add synthetic fixtures under `tests/fixtures/rules/<RULE_ID>/{positive,negative}/`, each
-   with `old/` and `new/` trees plus a `HARMLESS.txt`. Use `registry.json` beside the trees
-   only if the rule needs shipped metadata.
+   with `old/` and `new/` trees (plus a `HARMLESS.txt` for npm cases; PyPI cases omit it).
+   Use `registry.json` beside the trees only if the rule needs shipped metadata.
 5. Add a parametrized test in `tests/unit/rules/` using
    `tests.support.fixtures.context_from_case` — one positive and one negative case minimum.
 6. Add a row to `docs/rules.md` with columns `Rule ID | Family | Severity | Version | Detects`.
@@ -111,7 +112,7 @@ one test per rejection condition and the hypothesis property tests in sync.
 ## Commit style
 
 The history uses conventional prefixes: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`,
-`test:`. Milestones M1–M5 each end with a report; keep the report honest about what is
+`test:`. Milestones M1–M4 each end with a report; keep the report honest about what is
 implemented versus designed.
 
 ## Known open obligations

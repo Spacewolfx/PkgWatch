@@ -92,7 +92,7 @@ Writes `data/dataset/<run_id>/`:
 
 - `dataset.jsonl` — one `DatasetRecord` per line, sorted by
   `(ecosystem, package_name, old_version, new_version)`, never by filename.
-- `manifest.json` — schema and rule-set versions, `config_sha256`, `experimental`, split salt
+- `manifest.json` — schema, rule-set and weights versions, `config_sha256`, `experimental`, split salt
   and thresholds, `seeds` (empty; M3 samples nothing), toolchain versions, `sqlite_user_version:
   null` (no database was touched), `git_sha`, record/skip counts, label and split counts,
   `feature_catalog_sha256` and `records_sha256`.
@@ -118,7 +118,7 @@ Re-checks every invariant from the file: schema version and rule identities, the
 69-key feature catalog and categorical allow-lists, split equality with the recomputed split,
 one split per package, no duplicate pair, no eligible `unknown`/holdout `rule_derived`, and no
 incomplete record. With `--json` the payload is
-`{ok, record_count, errors: [{code, line, detail}]}`, sorted by `(line, code)`.
+`{schema_version: 1, ok, record_count, errors: [{code, line, detail}]}`, sorted by `(line, code)`.
 
 Exit codes: `2` for any tool error, `1` for invalid content, `0` when valid. That `1` is the
 single deliberate exception to the tool's "any error is 2" rule: an invalid dataset is a

@@ -15,6 +15,11 @@ package content is executed.
 
 ### Fixed
 
+- Nested archives present on only one side count as added/removed, while two-sided equal
+  archives no longer invent a file change. Manifest section keys are sanitized to one bounded
+  printable line, so hostile JSON keys cannot forge report lines. Capability scanning uses the
+  full added line instead of clipped report text, carries JavaScript block-comment state across
+  lines, strips Python/TOML `#` comments, and tightens the `require(`/`setup(` left boundaries.
 - Each extracted tree now has its own view allowance, an unchanged path is never read on the new
   side, and binary content is not charged against the allowance that text views spend. A pair
   whose two trees each fit the limit can no longer be reported as `ANALYSIS_INCOMPLETE`, and
@@ -65,8 +70,10 @@ Detection quality remains unmeasured. Static analysis only; no package content i
   header can no longer hide a dependency. Python AST diffs keep the relative import level
   (`from . import x` is no longer reported as `import x`).
 - Dataset export removes a partially written deterministic run directory on failure so a retry
-  is possible; validation now rejects mixed toolchain/config records instead of silently
-  joining them. The CLI reports non-UTF-8 dataset records as `DATASET_RECORD_INVALID` with exit 2.
+  is possible; export rejects records that disagree on `config_sha256`/`experimental`, and the
+  validator rejects mixed `schema_version`/`rule_set_version`/`weights_version` values instead
+  of silently joining them. The CLI reports non-UTF-8 dataset records as `DATASET_RECORD_INVALID`
+  with exit 2.
 - Extraction cleans up its temporary directory on digest mismatch and re-hashes the archive
   after materialisation; symlink targets with embedded backslashes are rejected and truncated
   ZIPs are classified as truncated. The download cache re-verifies a corrupt entry under the
@@ -168,9 +175,11 @@ quality remains unmeasured.
   both artifact SHA-256 values, the resolved `config_sha256`, the `experimental` flag and a
   69-key feature catalog. The filename is the SHA-256 of the identity, so scoped npm names
   and `+`/`~` versions never reach the filesystem. Re-recording is byte-identical.
-- Brand-new packages are not recorded (no old artifact), incomplete analyses are recorded
-  but never exported, and a failed `lock` record write is a counted per-pair skip
-  (`record_errors`) rather than an aborted run. Existing report bytes are unchanged.
+- Brand-new packages are not recorded (no old artifact). Incomplete analyses stop before
+  `record_pair`, so `compare`/`lock` do not write a record; a library-created flagged record
+  is never exported but is counted as `skipped_incomplete`. A failed `lock` record write is a
+  counted per-pair skip (`record_errors`) rather than an aborted run. Existing report bytes
+  are unchanged.
 
 ### Added — labels
 

@@ -15,7 +15,7 @@ pkgwatch answers one question per release: **what behavioral capability did this
 gain between the previous release and this one, and what does the rule engine make of it?**
 
 In scope:
-- Monitor a user-maintained watchlist of packages on npm, PyPI, crates.io.
+- Monitor a user-maintained watchlist of packages on npm and PyPI.
 - Detect new releases from registry metadata; fetch the sdist/tarball for the new release
   and the one it replaces.
 - Extract both safely, diff them at file level (M2) and at AST level (M4).
@@ -258,18 +258,18 @@ registry document) and is experimental-gated by the runner, exactly like npm's
 
 | `rule_id` | family | severity | patterns / reads |
 |---|---|---|---|
-| `PYPI_INSTALL_HOOK_ADDED` | 1 lifecycle | `high` | ADDED lines of the new tree's build manifests matching `setuptools.setup(`, `setup(`, `[project.scripts]`, `[project.entry-points`, and `cmdclass` install/develop/egg_info hooks; suppressed when the old tree's build files already declared the hook |
-| `PYPI_SHELL_EXEC_ADDED` | 2 capability | `high` | `os.system(`, `os.popen(`, `subprocess.` over ADDED `.py` lines |
-| `PYPI_EVAL_EXEC_ADDED` | 2 capability | `high` | `eval(`, `exec(`, `__import__(` over ADDED `.py` lines (lookbehind rejects member access and longer identifiers) |
-| `PYPI_NET_ACCESS_ADDED` | 2 capability | `medium` | `import`/`from` of `socket`, `urllib`, `requests`, `http.client`, `http`, and the `urllib.request` attribute, over ADDED `.py` lines |
+| `PYPI_INSTALL_HOOK_ADDED` | 1 lifecycle | `high` | ADDED lines of the new tree's build manifests matching `setuptools.setup(`, `distutils.core.setup(`, `setup(`, `[project.scripts]`, `[project.entry-points`, and `cmdclass` install/develop/egg_info hooks; suppressed when the old tree's build files already declared the hook |
+| `PYPI_SHELL_EXEC_ADDED` | 2 capability | `high` | `os.system(`, `os.popen(`, `subprocess.`, `from subprocess import …`, `from os import system` and `from os import popen` over ADDED `.py` lines |
+| `PYPI_EVAL_EXEC_ADDED` | 2 capability | `high` | `eval(`, `exec(`, `__import__(` over ADDED `.py` lines (a lookbehind rejects member access and longer identifiers for `eval(`/`exec(`) |
+| `PYPI_NET_ACCESS_ADDED` | 2 capability | `medium` | `import`/`from` of `socket`, `urllib`, `requests`, `http.client`, `from http import …` (not `import http`), and the `urllib.request` attribute, over ADDED `.py` lines |
 | `PYPI_ENV_ENUM_ADDED` | 2 capability | `low` | whole-mapping reads of `os.environ` (iteration, `keys()`, `values()`, `items()`, `dict()`, `json.dumps()`, etc.) over ADDED `.py` lines; single-key reads are ignored |
+| `PYPI_DEPENDENCY_ADDED` | 4 metadata | `low` | `Requires-Dist` names added in the new tree's `PKG-INFO`/`METADATA` vs the old tree's; one package-level finding per added name |
 
 **Operator decision (2026-11-16, scope clarification, not measured):** `os.getenv(` and
 bare `getenv(` are deliberately **not** matched. Each names one key, which is ordinary
 configuration; the rule targets reads of the whole environment. The earlier table wording
 listing those spellings was over-broad. `rule_version` is 3: a later left-boundary fix
 changed detection semantics (a dotted or longer prefix no longer matches).
-| `PYPI_DEPENDENCY_ADDED` | 4 metadata | `low` | `Requires-Dist` names added in the new tree's `PKG-INFO`/`METADATA` vs the old tree's; one package-level finding per added name |
 
 ## 5. Score — weights and computation
 
@@ -357,7 +357,7 @@ One record per `(ecosystem, package_name, old_version, new_version)`. `schema_ve
 
 ```python
 class DatasetRecord(BaseModel):
-    ecosystem: Eco                       # "npm" | "pypi" | "crates"
+    ecosystem: Eco                       # "npm" | "pypi"
     package_name: str
     old_version: str
     new_version: str
@@ -410,7 +410,7 @@ exactly one split **forever**; `dataset/split.py` exposes the function, and a te
 that for every record in a file, all records sharing `(ecosystem, package_name)` share a
 `split`, and that no `old_version`/`new_version` pair appears in two splits.
 The scope is `(ecosystem, package_name)` rather than bare name so that a package called
-`foo` on PyPI and a crate called `foo` are independent — they genuinely are.
+`foo` on npm and `foo` on PyPI are independent — they genuinely are.
 
 ### 6.4 Version parsing
 
@@ -471,7 +471,7 @@ tuned against a corpus; `eval/` is where they get challenged.
 | `min_blob_length` | 200 | minimum base64-like run, in characters |
 | `entropy_min_length` | 64 | minimum string-literal length to score, in characters |
 | `entropy_threshold_bits` | 4.5 | minimum Shannon entropy per character (bits/char) |
-| `min_escapes_per_line` | 20 | minimum `\xHH` / `\uHHHH` escapes on one ADDED line |
+| `min_escapes_per_line` | 20 | minimum `\xHH` / `\uHHHH` / `\u{...}` escapes on one ADDED line |
 
 `likely_minified` is a reporting flag, never a suppression: a *matching* ADDED line of
 length ≥ 500 characters sets `details["likely_minified"] = True`. The 500 is the constant
@@ -513,8 +513,8 @@ Labels are the only non-deterministic input to the dataset, so they get the stri
    suspicious` if `rule_score >= 40` else `benign`. `metric_eligible = False` for any
    `rule_derived` record in `val` or `test`. Training on them is allowed (they are a useful
    prior); reporting metrics computed over them is **not** — that would score the model
-   against the rules it was trained to imitate. Enforced by a validator in
-   `dataset/validate.py` *and* asserted in `eval/`.
+   against the rules it was trained to imitate. Enforced by the validator in
+   `dataset/validate.py`.
 6. **`unknown`** — the default. Never silently dropped from the export (it is the honest
    denominator), but excluded from supervised training. `unknown` is never metric-eligible
    in **any** split, from any source (operator decision 2026-11-14, extending §7.5).
@@ -523,26 +523,23 @@ Labels are the only non-deterministic input to the dataset, so they get the stri
 
 ## 8. Reproducibility
 
-Every run writes `runs/<run_id>/manifest.json` containing: resolved config (post-defaults,
-not the file), `rule_set_version`, `weights_version`, `schema_version`, split salt, all
-seeds, toolchain versions (`sys.version`, mypy, ruff), SQLite `user_version`, and the git
-SHA of the pkgwatch source when present. `run_id` is `UTC-timestamp + sha256(manifest)[:8]`,
-so two identical runs collide — duplicate manifests are a signal that nothing changed, which
-is the desired property. Ecosystem version comparisons, split hashing, and any sampling in
-`model/` read their seeds from this manifest; nothing reads the clock except `published_at`
-capture and `run_id`.
+The dataset exporter writes `data/dataset/<run_id>/manifest.json` containing schema and
+rule/weights versions, `config_sha256`, the `experimental` flag, split salt and thresholds,
+empty `seeds` (`{}`), toolchain versions, `sqlite_user_version: null`, the git SHA of the
+source when present, record/skip counts, label and split counts, and input digests. `run_id`
+is `sha256(canonical manifest)[:16]`; no clock is read, so identical inputs collide
+deterministically. `store.record_run()` is a library seam only — no shipped CLI command
+writes the `runs` table.
 
 ## 9. CLI
 
-`pkgwatch init` (config + db) · `watch add|list|remove` · `ingest <eco> [--package]` ·
-`fetch --release eco/name/version` · `check <eco> <name> <v_old> <v_new> [--offline-dir]`
-(the offline pair-analysis used by integration tests) · `score --release …` ·
-`export-dataset --records DIR [--labels DIR] [--out DIR] [--json]` ·
-`validate-dataset --path FILE [--json]` ·
+`pkgwatch version` · `config-init --path FILE [--force]` · `config-check --path FILE` ·
+`rules [--json | --markdown] [--family FAMILY] [--rule RULE_ID] [--ecosystem npm|pypi]` ·
 `compare npm:<name>@<old> npm:<name>@<new> [--record-dir DIR]` ·
-`compare pypi:<name>@<old> pypi:<name>@<new> [--record-dir DIR]`
-(§9.2, PyPI JSON API) · `lock --old OLD_LOCK --new NEW_LOCK [--record-dir DIR]`
-(§9.1, implemented in `lock/` + `lockfile/`).
+`compare pypi:<name>@<old> pypi:<name>@<new> [--record-dir DIR]` (§9.2, PyPI JSON API) ·
+`lock --old OLD_LOCK --new NEW_LOCK [--record-dir DIR]` (§9.1, implemented in `lock/` +
+`lockfile/`) · `export-dataset --records DIR [--labels DIR] [--out DIR] [--json]` ·
+`validate-dataset --path FILE [--json]`.
 
 `compare` reuses the verified download cache of §9.1(9) for both ecosystems (2026-11-10):
 `[fetch].cache_dir` overrides the location, `--no-cache` disables reads and writes for one

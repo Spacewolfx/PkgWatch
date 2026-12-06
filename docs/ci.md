@@ -14,7 +14,7 @@ here is claimed to have run on a real runner yet.
 2. Pin every `uses:` by full commit SHA (never invent a hash) and point the action at
    the published pkgwatch action once publishing exists — see "Install and publishing"
    below. Until then the file documents the intended shape only.
-3. Optionally commit a `.pkgwatch.toml` and/or a `baseline.json` **on the base branch**.
+3. Optionally commit a `pkgwatch.toml` and/or a `baseline.json` **on the base branch**.
    They are only ever read from there (no action is needed in the PR to enable them).
 
 ## Where each file comes from
@@ -25,7 +25,7 @@ here is claimed to have run on a real runner yet.
 | Invocation | `python -m pkgwatch` via `action.yml` |
 | old lockfile (`--old`) | Base branch |
 | new lockfile (`--new`) | PR head (the workspace root) |
-| config (`.pkgwatch.toml`) | Base branch, when it already exists there |
+| config (`pkgwatch.toml`) | Base branch, when it already exists there |
 | baseline (`baseline.json`) | Base branch, when it already exists there |
 | report | `$GITHUB_STEP_SUMMARY`, always |
 

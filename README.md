@@ -46,7 +46,7 @@ pkgwatch compare pypi:<name>@<old> pypi:<name>@<new> [--json] [--experimental]
   not in the pipeline and not in tests. No `npm`, `npx`, `node`, package scripts,
   package-code imports, or AST/eval-based execution. This is static analysis only.
 - **npm and PyPI, exact versions only.** No ranges, tags, dist-tags, crates.io,
-  watchlists, feeds, schedulers, store writes, model code or dataset code. The
+  watchlists, feeds, schedulers, store writes or model code. The
   `lock` command covers npm lockfiles only; PyPI lock support is not implemented.
 - **Detection quality has not been measured.** Findings are signals for human review, not
   proof of malicious behaviour. The score is an ordering, not a verdict. Every severity
@@ -147,6 +147,7 @@ Scoped names are accepted and percent-encoded (`@scope/pkg` becomes `@scope%2Fpk
 | `--experimental` | also run rules whose **every** family is experimental (obfuscation, metadata); a mixed-family rule runs by default |
 | `--config PATH` | read the sandbox, scoring, fetch and obfuscation limits from this TOML file; a missing file exits 2 with `CONFIG_NOT_FOUND`, an unreadable one with `CONFIG_INVALID` |
 | `--no-cache` | disable the verified download cache for this run |
+| `--record-dir DIR` | write one `AnalysisRecord` JSON per analysed changed pair into `DIR` |
 
 ### Recorded output
 
@@ -381,7 +382,7 @@ a tool failure.
 |---|---|
 | `0` | no findings at or above `--fail-on` |
 | `1` | one or more findings at or above `--fail-on` |
-| `2` | any error — fetch, digest, sandbox, record write or `analysis_incomplete` |
+| `2` | any error — fetch, digest, sandbox, `compare` record write or `analysis_incomplete` (`lock` counts a failed record write as a per-pair skip) |
 | `1` | (only `validate-dataset`) the file is invalid content, per SPEC §6.4 |
 | `130` | SIGINT; a closed stdout pipe (for example `... \| head`) exits `0`. Both entry points share this wrapper in `main()`. |
 
@@ -464,6 +465,7 @@ separate no-baseline section for brand-new packages.
 | `--no-cache` | disable the verified download cache for this run |
 | `--verbose` | show every finding of a pair or new-package analysis instead of the first 10 |
 | `--ignore RULE_ID` | repeatable; removes that rule from findings, score and exit code |
+| `--record-dir DIR` | write one `AnalysisRecord` JSON per analysed changed pair into `DIR` |
 
 Text sections, in order: `changed pairs:` (one line per analysed pair with its score and
 finding count, then the findings), `failed pairs:` (pair plus its stable code),
@@ -577,7 +579,7 @@ Copy `examples/github-workflow.yml` to `.github/workflows/lock.yml`, pin every `
 full commit SHA, and point the action at the published pkgwatch action once publishing
 exists. **The Action and the example workflow are untested on GitHub.** The trigger is
 `pull_request` (never `pull_request_target`) with `permissions: contents: read`. The old
-lockfile, `.pkgwatch.toml` and `baseline.json` are read from the base branch, so a PR
+lockfile, `pkgwatch.toml` and `baseline.json` are read from the base branch, so a PR
 cannot silence its own findings; only the new lockfile comes from the PR. The report is
 written to `$GITHUB_STEP_SUMMARY` by default, and PR comments are opt-in (`comment:
 "true"`, which needs `pull-requests: write`). Full model, exit-code mapping and the
